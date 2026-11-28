@@ -21,7 +21,8 @@ You can attach a screenshot of the current window and ask questions such as “W
 - A microphone, speakers or headphones, and a Windows text-to-speech voice (including a Japanese voice if you use the app in Japanese)
 - A paid ChatGPT plan (Go or higher) and an internet connection
 
-Minus700K itself is free. When you ask a question, the app uses your ChatGPT plan’s allowance, so you don’t need an OpenAI API key. The Free plan doesn’t currently support this connection.
+Minus700K itself is free. When you ask a question, the app uses your ChatGPT plan’s allowance, so you don’t need an OpenAI API key.   
+**The Free plan doesn’t currently support this connection.**
 
 ## Getting started
 
