@@ -80,12 +80,9 @@ Japanese and English are supported. You can change the language under **General 
 
 ## How this app came to be
 
-This app was born from losing $700K(110,000,000 yen) in the AI stock crash.  
+This app was born from losing in the AI stock crash.  
 Any support is deeply appreciated.  
 Elon Musk, please send help.
-```text
-$5 / $700,000 (0.0007%)
-```
 
 - ### GitHub Sponsors： [Support development](https://github.com/sponsors/LSOUL-K)
 - ### Ko-fi： [Donate on Ko-fi](https://ko-fi.com/lsoul)
