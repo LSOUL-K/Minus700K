@@ -17,9 +17,11 @@ internal sealed class PlanConnectionPanel : UserControl {
     readonly Label active=new Label { AutoSize=true,MaximumSize=new Size(560,0),Padding=new Padding(0,8,0,8) };
     Func<string> statusText,activeText;
     readonly List<Button> conflicting=new List<Button>();
-    readonly Button cancelLogin,retryLogin,signOut;
+    readonly Button cancelLogin,retryLogin,signOut,switchAccount;
+    readonly TableLayoutPanel accountChoices=new TableLayoutPanel { AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,ColumnCount=1,Visible=false,Margin=new Padding(12,4,0,0) };
     CancellationTokenSource operationCancellation; Task operationTask;
-    bool working,loggingIn,restarting; Settings settings; readonly bool preview;
+    bool working,loggingIn,restarting,differentAccount; Settings settings; readonly bool preview;
+    string selectedClientId;
     bool updatingModels,canChooseModel; string modelAccountKey,originalModel="",draftModel="",appliedModelKey,appliedModel;
     readonly List<PlanModel> modelCatalog=new List<PlanModel>();
     internal bool IsBusy { get { return working || restarting; } }
@@ -40,6 +42,10 @@ internal sealed class PlanConnectionPanel : UserControl {
         active.ForeColor=SettingsTheme.Text; active.Font=SettingsTheme.Font(10,FontStyle.Bold); active.BackColor=Color.Transparent; accountCard.Add(active);
         signOut=Button("ui.connection.signOut",SignOut,210);
         accountCard.Buttons(Button("Continue with ChatGPT",BeginLogin,230),signOut);
+        switchAccount=Button("ui.connection.signInDifferent",ToggleAccountChoices,300);
+        accountCard.Buttons(switchAccount);
+        accountChoices.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        accountCard.Add(accountChoices);
         cancelLogin=Button("ui.connection.cancelLogin",CancelLogin,230,true); retryLogin=Button("ui.connection.retryLogin",RetryLogin,210,true);
         accountCard.Buttons(cancelLogin,retryLogin);
         var modelCard=new SettingsCard("ui.connection.model","ui.connection.modelHelp");
@@ -69,7 +75,7 @@ internal sealed class PlanConnectionPanel : UserControl {
         if(activeText!=null) active.Text=activeText();
         if(statusText!=null) status.Text=statusText();
     }
-    void Busy(bool value) { working=value; if(!IsDisposed) UpdateControls(); var handler=BusyStateChanged; if(handler!=null) handler(this,EventArgs.Empty); }
+    void Busy(bool value) { working=value; if(!IsDisposed) { if(value) accountChoices.Visible=false; UpdateControls(); } var handler=BusyStateChanged; if(handler!=null) handler(this,EventArgs.Empty); }
     void UpdateControls() {
         foreach(Button button in conflicting) button.Enabled=!IsBusy; models.Enabled=!IsBusy && canChooseModel;
         cancelLogin.Visible=loggingIn; retryLogin.Visible=loggingIn;
@@ -119,11 +125,17 @@ internal sealed class PlanConnectionPanel : UserControl {
         modelCatalog.Add(new PlanModel { Slug="preview-model-b",Name=L10n.T("ui.connection.previewModelB") });
         RenderModels(); SetStatus(()=>ModelPreferenceText());
     }
-    void RefreshState() {
+    void RefreshState(bool keepModelDraft=false) {
         if(preview) { SetActive(()=>L10n.T("ui.connection.previewAccount")); PreviewModels(); return; }
-        PlanAccount current=store.Read().Active;
-        SetActive(()=>current==null?L10n.T("ui.connection.disconnected"):L10n.F("ui.connection.accountStatus",current.Email.Length>0?current.Email:L10n.T("ui.connection.account"),current.Connected?L10n.T("ui.connection.connected"):L10n.T("ui.connection.permissionNeeded")));
-        SynchronizeModelAccount(current); RenderModels(); ModelChanged(); SetStatus(()=>ModelPreferenceText());
+        PlanState state=store.Read(); PlanAccount current=state.Active;
+        bool signedIn=current!=null && current.SignedIn;
+        switchAccount.Parent.Visible=state.Accounts.Any(a=>a.Subject.Length>0 && a.ClientId.Length>0);
+        if(signedIn) SetActive(()=>L10n.F("ui.connection.accountStatus",current.Email.Length>0?current.Email:L10n.T("ui.connection.account"),current.Connected?L10n.T("ui.connection.connected"):L10n.T("ui.connection.permissionNeeded")));
+        else SetActive(()=>L10n.T("ui.connection.disconnected"));
+        string pendingModel=keepModelDraft && HasModelChanges?draftModel:null;
+        SynchronizeModelAccount(current);
+        if(canChooseModel && pendingModel!=null) draftModel=pendingModel;
+        RenderModels(); ModelChanged(); SetStatus(()=>ModelPreferenceText());
     }
     internal void ApplyModelSelection(Action apply) {
         if(!HasModelChanges) { if(apply!=null) apply(); return; }
@@ -162,7 +174,47 @@ internal sealed class PlanConnectionPanel : UserControl {
         SetStatus(()=>e is OperationCanceledException?L10n.T("ui.connection.loginCancelled"):e is PlanException?e.Message:L10n.T("ui.connection.failed"));
         Log.Write("connection settings: "+(e is PlanException?((PlanException)e).Code:e.GetType().Name));
     }
-    void BeginLogin() { if(preview || IsBusy || IsDisposed) return; operationTask=Login(); }
+    void BeginLogin() { StartLogin(false); }
+    void ToggleAccountChoices() {
+        if(accountChoices.Visible) { accountChoices.Visible=false; return; }
+        PlanState state=store.Read();
+        var groups=state.Accounts.Where(a=>a.Subject.Length>0 && a.ClientId.Length>0)
+            .OrderBy(a=>a.Email,StringComparer.OrdinalIgnoreCase).ThenBy(a=>a.ClientId,StringComparer.Ordinal)
+            .GroupBy(a=>a.Email,StringComparer.OrdinalIgnoreCase);
+        accountChoices.SuspendLayout();
+        try {
+            while(accountChoices.Controls.Count>0) accountChoices.Controls[0].Dispose();
+            foreach(var group in groups) {
+                foreach(PlanAccount account in group) {
+                    string clientId=account.ClientId;
+                    string label=account.Email;
+                    if(string.IsNullOrEmpty(label)) label=clientId;
+                    else if(group.Count()>1) {
+                        string suffix=clientId.Substring(Math.Max(0,clientId.Length-8));
+                        if(group.Any(other=>other.ClientId!=clientId && other.ClientId.EndsWith(suffix,StringComparison.Ordinal))) suffix=clientId;
+                        label=label+" ("+suffix+")";
+                    }
+                    var choice=SettingsTheme.Button("");
+                    choice.Tag=clientId; choice.UseMnemonic=false;
+                    if(clientId==state.ActiveClientId && account.SignedIn) SettingsTheme.BindLanguage(choice,()=>choice.Text=L10n.F("ui.connection.currentAccountChoice",label));
+                    else choice.Text=label;
+                    choice.Click+=delegate { StartLogin(true,clientId); };
+                    AddAccountChoice(choice);
+                }
+            }
+            AddAccountChoice(Button("ui.connection.signInNew",()=>StartLogin(true),300,true));
+        } finally { accountChoices.ResumeLayout(true); }
+        accountChoices.Visible=true;
+        accountChoices.Controls[0].Focus();
+    }
+    void AddAccountChoice(Button choice) {
+        choice.Dock=DockStyle.Top; choice.AutoEllipsis=true; choice.TextAlign=ContentAlignment.MiddleLeft;
+        choice.Margin=new Padding(0,3,0,0); accountChoices.Controls.Add(choice);
+    }
+    void StartLogin(bool useDifferentAccount,string clientId=null) {
+        if(preview || IsBusy || IsDisposed) return;
+        differentAccount=useDifferentAccount; selectedClientId=clientId; operationTask=Login();
+    }
     async Task Login() {
         var cancellation=new CancellationTokenSource(); operationCancellation=cancellation; loggingIn=true; Busy(true);
         try {
@@ -170,10 +222,12 @@ internal sealed class PlanConnectionPanel : UserControl {
             var prepare=BeforeConnectionChange; if(prepare!=null) await prepare(cancellation.Token);
             cancellation.Token.ThrowIfCancellationRequested();
             SetStatus(()=>L10n.T("ui.connection.loginPrompt"));
-            PlanAccount result=await Task.Run(()=>plan.SignInCurrent(openBrowser,cancellation.Token));
+            PlanAccount result=await Task.Run(()=>differentAccount
+                ?plan.SignIn(selectedClientId,null,openBrowser,cancellation.Token)
+                :plan.SignInCurrent(openBrowser,cancellation.Token));
             // A committed login wins a simultaneous cancellation. Always publish it;
             // subscribers invalidate requests/replay before the new account is used.
-            Updated(); if(IsDisposed) return; RefreshState();
+            Updated(); if(IsDisposed) return; RefreshState(differentAccount);
             if(result.Permitted && !result.Welcomed) {
                 store.Locked(delegate { PlanState state=store.ReadUnlocked(); var account=state.Accounts.FirstOrDefault(a=>a.ClientId==result.ClientId); if(account!=null) { account.Welcomed=true; store.SaveUnlocked(state); } return true; });
             }

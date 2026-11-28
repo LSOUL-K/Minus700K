@@ -13,17 +13,17 @@ https://github.com/user-attachments/assets/21094d02-9b40-4932-8564-44f9a6b33675
 
 ## ダウンロード
 
-**[Minus700K 1.1.0をダウンロード（Windows x64）](https://github.com/LSOUL-K/Minus700K/releases/download/v1.1.0/Minus700K-Setup.exe)**
+**[Minus700K 1.1.8をダウンロード（Windows x64）](https://github.com/LSOUL-K/Minus700K/releases/download/v1.1.8/Minus700K-Setup.exe)**
 
-[リリースの説明](https://github.com/LSOUL-K/Minus700K/releases/tag/v1.1.0) | [SHA-256チェックサム](https://github.com/LSOUL-K/Minus700K/releases/download/v1.1.0/Minus700K-Setup.exe.sha256)
+[リリースの説明](https://github.com/LSOUL-K/Minus700K/releases/tag/v1.1.8) | [SHA-256チェックサム](https://github.com/LSOUL-K/Minus700K/releases/download/v1.1.8/Minus700K-Setup.exe.sha256)
 
 ## 必要な環境
 
 - Windows 10/11（x64）、.NET Framework 4.8
 - マイク、スピーカーまたはヘッドホン、Windowsの読み上げ音声（日本語で使う場合は日本語音声）
-- 本アプリへの接続に対応したChatGPTアカウントとインターネット接続
+- ChatGPTの有料プラン（Go以上）を契約しているアカウントとインターネット接続
 
-OpenAI APIキーは不要です。AIサービスの利用には、アカウントごとの利用条件・利用枠が適用されます。
+Minus700K本体は無料です。AIへの質問には、ご契約中のChatGPTプランの利用枠を使うため、OpenAI APIキーは不要です。Freeプランは現在、この接続に対応していません。
 
 ## はじめかた
 

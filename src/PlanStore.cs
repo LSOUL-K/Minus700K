@@ -14,6 +14,7 @@ internal sealed class PlanAccount {
     public long ExpiresAt;
     public bool Welcomed;
     internal string Key { get { return ClientId+":"+Subject; } }
+    internal bool SignedIn { get { return !string.IsNullOrEmpty(Subject) && !string.IsNullOrEmpty(AccessToken); } }
     internal bool Permitted { get { return Scopes.Split(' ').Contains("chatgpt.tokens.use.direct") && Scopes.Split(' ').Contains("resource.invoke"); } }
     internal bool Connected { get { return AccessToken.Length>0 && Permitted; } }
     internal void ClearTokens() { AccessToken=""; RefreshToken=""; IdToken=""; ExpiresAt=0; }

@@ -11,17 +11,17 @@ You can attach a screenshot of the current window and ask questions such as “W
 
 ## Download
 
-**[Download Minus700K 1.1.0 for Windows x64](https://github.com/LSOUL-K/Minus700K/releases/download/v1.1.0/Minus700K-Setup.exe)**
+**[Download Minus700K 1.1.8 for Windows x64](https://github.com/LSOUL-K/Minus700K/releases/download/v1.1.8/Minus700K-Setup.exe)**
 
-[Release notes](https://github.com/LSOUL-K/Minus700K/releases/tag/v1.1.0) | [SHA-256 checksum](https://github.com/LSOUL-K/Minus700K/releases/download/v1.1.0/Minus700K-Setup.exe.sha256)
+[Release notes](https://github.com/LSOUL-K/Minus700K/releases/tag/v1.1.8) | [SHA-256 checksum](https://github.com/LSOUL-K/Minus700K/releases/download/v1.1.8/Minus700K-Setup.exe.sha256)
 
 ## Requirements
 
 - Windows 10/11 (x64) and .NET Framework 4.8
 - A microphone, speakers or headphones, and a Windows text-to-speech voice (including a Japanese voice if you use the app in Japanese)
-- A ChatGPT account that supports connecting to this app, and an internet connection
+- A paid ChatGPT plan (Go or higher) and an internet connection
 
-No OpenAI API key is required. The AI service is subject to your account's terms and usage limits.
+Minus700K itself is free. When you ask a question, the app uses your ChatGPT plan’s allowance, so you don’t need an OpenAI API key. The Free plan doesn’t currently support this connection.
 
 ## Getting started
 

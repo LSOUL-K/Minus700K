@@ -72,21 +72,22 @@ internal sealed class ChatGptPlan {
         return client;
     }
     internal static PlanAccount LoginAccount(PlanState state) {
-        // Keep old registrations/history intact, but never offer account addition
-        // from this single-account UI. An interrupted first registration is reused.
         return state.Active??state.Accounts.LastOrDefault(a=>a.Subject.Length==0)??state.Accounts.FirstOrDefault();
     }
-    internal static bool NeedsConsent(PlanAccount account) { return account!=null && account.Subject.Length>0 && account.AccessToken.Length>0 && !account.Permitted; }
+    internal static bool NeedsConsent(PlanAccount account) { return account!=null && account.SignedIn && !account.Permitted; }
     internal PlanAccount SignInCurrent(Action<Uri> openBrowser,CancellationToken token) {
         token.ThrowIfCancellationRequested(); PlanAccount account=LoginAccount(store.Read());
-        return SignIn(account==null?null:account.ClientId,NeedsConsent(account),openBrowser,token);
+        return SignIn(account==null?null:account.ClientId,null,openBrowser,token);
     }
-    internal PlanAccount SignIn(string selectedClient,bool consent,Action<Uri> openBrowser,CancellationToken token) {
+    internal PlanAccount SignIn(string selectedClient,bool? requestConsent,Action<Uri> openBrowser,CancellationToken token) {
         token.ThrowIfCancellationRequested();
         string hostId=store.EnsureHost(); PlanState existing=store.Read();
         PlanAccount prior=selectedClient==null?null:existing.Accounts.FirstOrDefault(a=>a.ClientId==selectedClient);
         if(selectedClient!=null && prior==null) throw new InvalidOperationException("Unknown account.");
+        bool consent=requestConsent??NeedsConsent(prior);
         string state=RandomValue(),nonce=RandomValue(),verifier=RandomValue();
+        string expectedClient=selectedClient;
+        bool renewedCode=false;
         TcpListener listener=new TcpListener(IPAddress.Loopback,0); listener.Start(4); PlanAccount committedAccount=null;
         try {
             int port=((IPEndPoint)listener.LocalEndpoint).Port; string callback="http://127.0.0.1:"+port+"/auth/callback";
@@ -103,16 +104,31 @@ internal sealed class ChatGptPlan {
                         try { values=ReadCallback(stream,port); } catch(IOException) { continue; } catch(PlanException) { Reply(stream,false); continue; }
                         string receivedState; if(!values.TryGetValue("state",out receivedState) || !Equal(receivedState,state)) { Reply(stream,false); continue; }
                         try {
-                            string issued=CallbackClient(values,state,prior==null?null:prior.ClientId);
+                            string issued=CallbackClient(values,state,expectedClient);
                             PlanAccount registered=prior??store.Read().Accounts.FirstOrDefault(a=>a.ClientId==issued);
                             // Retain registration before exchanging the single-use code. Never activate it until validated.
                             store.Locked(delegate { token.ThrowIfCancellationRequested(); PlanState saved=store.ReadUnlocked(); if(!saved.Accounts.Any(a=>a.ClientId==issued)) { saved.Accounts.Add(new PlanAccount { ClientId=issued }); store.SaveUnlocked(saved); } return true; });
-                            object response=request(PlanHttp.Issuer+"/api/accounts/oauth/token","POST",PlanHttp.Form(new Dictionary<string,string> {
-                                {"grant_type","authorization_code"},{"client_id",issued},{"code",values["code"]},{"code_verifier",verifier},{"redirect_uri",callback},{"resource",PlanHttp.Resource}
-                            }),null,token);
+                            object response;
+                            try { response=ExchangeCode(issued,values["code"],verifier,callback,token); }
+                            catch(PlanException error) {
+                                if(error.Code!="invalid_grant") throw;
+                                if(renewedCode) throw new PlanException("invalid_grant",L10n.T("messages.ChatGptPlan.codeRejected"));
+                                token.ThrowIfCancellationRequested();
+                                // A rejected code is single-use. Continue this browser tab with the
+                                // issued registration, even when another account is still active.
+                                renewedCode=true; expectedClient=issued;
+                                state=RandomValue(); nonce=RandomValue(); verifier=RandomValue();
+                                Uri next=Authorize(hostId,prior??new PlanAccount { ClientId=issued },callback,state,nonce,verifier,consent);
+                                byte[] redirect=Encoding.ASCII.GetBytes("HTTP/1.1 303 See Other\r\nLocation: "+next.AbsoluteUri+"\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+                                stream.Write(redirect,0,redirect.Length);
+                                wait.Restart(); continue;
+                            }
                             PlanAccount account=CompleteTokens(response,issued,nonce,registered,false,token);
                             store.Locked(delegate {
-                                PlanState saved=store.ReadUnlocked(); saved.Accounts.RemoveAll(a=>a.ClientId==issued); saved.Accounts.Add(account); saved.ActiveClientId=issued;
+                                PlanState saved=store.ReadUnlocked();
+                                // Carry the user's model preference across the switch after verifying the new identity.
+                                if(selectedClient==null && saved.Active!=null) account.Model=saved.Active.Model;
+                                saved.Accounts.RemoveAll(a=>a.ClientId==issued); saved.Accounts.Add(account); saved.ActiveClientId=issued;
                                 // Cancellation wins until this commit boundary. Once the
                                 // atomic save begins, return success so the UI reports the
                                 // credential change even if Cancel arrives during the write.
@@ -120,13 +136,19 @@ internal sealed class ChatGptPlan {
                                 store.SaveUnlocked(saved); return true;
                             });
                             committedAccount=account; Reply(stream,true); return account;
-                        } catch { Reply(stream,false); throw; }
+                        } catch(PlanException error) { Reply(stream,false,error.Message); throw; }
+                        catch { Reply(stream,false); throw; }
                     }
                 }
             }
             throw new PlanException("login_timeout",L10n.T("messages.ChatGptPlan.008"));
         } catch(Exception) { if(committedAccount!=null) return committedAccount; token.ThrowIfCancellationRequested(); throw; }
         finally { listener.Stop(); }
+    }
+    object ExchangeCode(string clientId,string code,string verifier,string callback,CancellationToken token) {
+        return request(PlanHttp.Issuer+"/api/accounts/oauth/token","POST",PlanHttp.Form(new Dictionary<string,string> {
+            {"grant_type","authorization_code"},{"client_id",clientId},{"code",code},{"code_verifier",verifier},{"redirect_uri",callback},{"resource",PlanHttp.Resource}
+        }),null,token);
     }
     static Dictionary<string,string> ReadCallback(NetworkStream stream,int port) {
         var bytes=new List<byte>(); int next;
@@ -136,9 +158,9 @@ internal sealed class ChatGptPlan {
         if(first.Length!=3 || first[0]!="GET" || !first[1].StartsWith("/auth/callback?",StringComparison.Ordinal) || !lines.Any(l=>l.Equals("Host: 127.0.0.1:"+port,StringComparison.OrdinalIgnoreCase))) throw new PlanException("invalid_callback",L10n.T("messages.ChatGptPlan.009"));
         return PlanHttp.Query(first[1].Substring(first[1].IndexOf('?')));
     }
-    static void Reply(NetworkStream stream,bool success) {
+    static void Reply(NetworkStream stream,bool success,string message=null) {
         try {
-            string body="<!doctype html><html lang=\""+L10n.Current.Language+"\"><meta charset=\"utf-8\"><title>Minus700K</title><h1>Minus700K</h1><p>"+System.Net.WebUtility.HtmlEncode(success?L10n.T("messages.ChatGptPlan.010"):L10n.T("messages.ChatGptPlan.011"))+"</p></html>";
+            string body="<!doctype html><html lang=\""+L10n.Current.Language+"\"><meta charset=\"utf-8\"><title>Minus700K</title><h1>Minus700K</h1><p>"+System.Net.WebUtility.HtmlEncode(message??L10n.T(success?"messages.ChatGptPlan.010":"messages.ChatGptPlan.011"))+"</p></html>";
             byte[] content=Encoding.UTF8.GetBytes(body); byte[] headers=Encoding.ASCII.GetBytes("HTTP/1.1 "+(success?"200 OK":"400 Bad Request")+"\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'none'; frame-ancestors 'none'\r\nConnection: close\r\nContent-Length: "+content.Length+"\r\n\r\n");
             stream.Write(headers,0,headers.Length); stream.Write(content,0,content.Length);
         } catch(IOException) { } catch(ObjectDisposedException) { }
@@ -169,7 +191,9 @@ internal sealed class ChatGptPlan {
                 if(!updated.Permitted) throw new PlanException("consent_required",L10n.T("messages.ChatGptPlan.017"));
                 return updated;
             } catch(PlanException e) {
-                if(new[]{"invalid_grant","invalid_refresh_token","token_expired","refresh_token_expired","refresh_token_invalidated","refresh_token_invalid","refresh_token_reused"}.Contains(e.Code)) { active.ClearTokens(); store.SaveUnlocked(state); }
+                if(new[]{"invalid_grant","invalid_refresh_token","token_expired","refresh_token_expired","refresh_token_invalidated","refresh_token_invalid","refresh_token_reused"}.Contains(e.Code)) {
+                    active.ClearTokens(); store.SaveUnlocked(state);
+                }
                 throw;
             }
         });

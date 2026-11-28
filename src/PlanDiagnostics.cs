@@ -113,6 +113,7 @@ internal static class PlanDiagnostics {
                 issuer.Failure="network_error"; Reject(()=>plan.Access(CancellationToken.None),"network_error"); Check(store.Read().Active.RefreshToken==issuer.Refresh,"transient error preserves refresh token");
                 issuer.Failure="invalid_grant"; Reject(()=>plan.Access(CancellationToken.None),"invalid_grant"); Check(store.Read().Active.AccessToken.Length==0 && store.Read().Active.RefreshToken.Length==0,"terminal refresh error clears unusable credentials"); issuer.Failure="";
                 // Log in again after terminal refresh failure; the durable registration is preserved.
+                Check(ChatGptPlan.LoginAccount(store.Read()).ClientId==account.ClientId,"terminal refresh failure resumes the previous registration");
                 issuer.Login(plan); Check(store.Read().Accounts.Count==1 && store.Read().HostId==host,"registration survives terminal errors");
                 Check(plan.SignOut(issuer.Client,CancellationToken.None) && issuer.Revocations==1 && !store.Read().Active.Connected && store.Read().Active.Subject==issuer.Subject,"revocation and local sign-out preserve identity mapping");
                 issuer.Login(plan); issuer.RevocationOffline=true;

@@ -44,6 +44,7 @@
   "messages.ChatGptPlan.009": "ログイン応答を確認できません。",
   "messages.ChatGptPlan.010": "ChatGPTへの接続が完了しました。このタブを閉じ、Minus700Kの接続設定へ戻ってください。",
   "messages.ChatGptPlan.011": "ログイン応答を受け付けられませんでした。Minus700Kの接続設定を確認してください。",
+  "messages.ChatGptPlan.codeRejected": "ChatGPT が再認証後の認可コードを受け付けませんでした（invalid_grant）。このタブを閉じ、Minus700K の接続設定からログインをやり直してください。",
   "messages.ChatGptPlan.012": "ChatGPTの接続情報が不完全です。",
   "messages.ChatGptPlan.013": "ChatGPTの本人確認情報を取得できませんでした。",
   "messages.ChatGptPlan.014": "ChatGPTの更新情報が不完全です。再ログインしてください。",

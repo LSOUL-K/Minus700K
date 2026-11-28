@@ -44,6 +44,7 @@
   "messages.ChatGptPlan.009": "Could not verify the sign-in response.",
   "messages.ChatGptPlan.010": "You are now connected to ChatGPT. Close this tab and return to the connection settings in Minus700K.",
   "messages.ChatGptPlan.011": "The sign-in response could not be accepted. Check the connection settings in Minus700K.",
+  "messages.ChatGptPlan.codeRejected": "ChatGPT rejected the new authorization code (invalid_grant). Close this tab and start sign-in again from the connection settings in Minus700K.",
   "messages.ChatGptPlan.012": "The ChatGPT connection information is incomplete.",
   "messages.ChatGptPlan.013": "Could not retrieve identity information from ChatGPT.",
   "messages.ChatGptPlan.014": "The ChatGPT token refresh information is incomplete. Please sign in again.",
