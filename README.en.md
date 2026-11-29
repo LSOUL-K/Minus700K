@@ -7,6 +7,8 @@
 Minus700K is a Windows tool that lets you ask AI questions by voice and hear the answers aloud while keeping your game or work app open.  
 You can attach a screenshot of the current window and ask questions such as “What does this error mean?” or “What should I do next?”
 
+https://github.com/user-attachments/assets/c413c0b9-8f6d-4662-80cb-752a0f204b5e
+
 [日本語](README.md) | [Contributing](CONTRIBUTING.md)
 
 ## Download
