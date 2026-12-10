@@ -12,6 +12,7 @@ internal static class Native {
     [DllImport("user32.dll",SetLastError=true)] internal static extern bool RegisterHotKey(IntPtr hwnd,int id,uint modifiers,uint key);
     [DllImport("user32.dll")] internal static extern bool UnregisterHotKey(IntPtr hwnd,int id);
     [DllImport("user32.dll")] internal static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] internal static extern bool GetWindowDisplayAffinity(IntPtr hwnd, out uint affinity);
     [DllImport("user32.dll")] internal static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
     [DllImport("user32.dll")] internal static extern bool GetClientRect(IntPtr hwnd, out Rect rect);
     [DllImport("user32.dll")] internal static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
@@ -52,7 +53,7 @@ internal sealed class CaptureTarget {
 // Vtable slots follow the Windows SDK ABI (IUnknown / DXGI / D3D11).
 internal sealed class DesktopCapture : IDisposable {
     IntPtr device,context,duplication,staging,monitor,lastFrameWindow;
-    OutputDesc output; uint textureWidth,textureHeight; Bitmap lastFrame;
+    OutputDesc output; uint textureWidth,textureHeight; Bitmap lastFrame; bool lastFrameMasked;
     readonly object gate=new object();
     internal long LastPresentTime { get; private set; }
     internal int SkippedPointerOnlyFrames { get; private set; }
@@ -62,7 +63,7 @@ internal sealed class DesktopCapture : IDisposable {
     }
     [StructLayout(LayoutKind.Sequential)] struct TextureDesc { public uint Width,Height,MipLevels,ArraySize,Format,SampleCount,SampleQuality,Usage,BindFlags,CpuAccessFlags,MiscFlags; }
     [StructLayout(LayoutKind.Sequential)] struct Mapped { public IntPtr Data; public uint RowPitch,DepthPitch; }
-    [StructLayout(LayoutKind.Sequential)] struct FrameInfo { public long LastPresent,LastMouse; public uint Frames; public int Coalesced,Protected; public Point Pointer; public int PointerVisible; public uint MetadataSize,PointerSize; }
+    [StructLayout(LayoutKind.Sequential)] struct FrameInfo { public long LastPresent,LastMouse; public uint Frames; public int Coalesced,ProtectedContentMaskedOut; public Point Pointer; public int PointerVisible; public uint MetadataSize,PointerSize; }
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int EnumItem(IntPtr self,uint index,out IntPtr item);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int GetDesc(IntPtr self,out OutputDesc desc);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Duplicate(IntPtr self,IntPtr dev,out IntPtr duplicate);
@@ -121,15 +122,20 @@ internal sealed class DesktopCapture : IDisposable {
                     Bitmap result=new Bitmap(w,h,PixelFormat.Format32bppArgb);
                     try {
                         using(Graphics g=Graphics.FromImage(result)) { g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic; g.DrawImage(full,new Rectangle(0,0,w,h),crop,GraphicsUnit.Pixel); }
-                        token.ThrowIfCancellationRequested(); ValidateTarget(target.Window); ValidateFrame(result);
+                        token.ThrowIfCancellationRequested(); ValidateTarget(target.Window,lastFrameMasked); ValidateFrame(result);
                         Bitmap accepted=result; result=null; return accepted;
                     } finally { if(result!=null) result.Dispose(); }
                 }
             },Clear,delegate { ValidateTarget(target.Window); },token);
         }
     }
-    static void ValidateTarget(IntPtr expectedWindow) {
+    static void ValidateTarget(IntPtr expectedWindow,bool maskedOutput=false) {
         if(Native.GetForegroundWindow()!=expectedWindow) throw new InvalidOperationException(L10n.T("messages.Capture.006"));
+        // An excluded target may expose the desktop behind it. Some ordinary windows
+        // cannot report affinity; require a known unprotected target for a masked output.
+        uint affinity;
+        bool known=Native.GetWindowDisplayAffinity(expectedWindow,out affinity);
+        if(known ? affinity!=0 : maskedOutput) throw new InvalidOperationException(L10n.T("messages.Capture.007"));
     }
     internal void ValidateFrame(Bitmap image) {
         if(OptionalScreenshot.IsEntirelyBlack(image)) {
@@ -152,20 +158,24 @@ internal sealed class DesktopCapture : IDisposable {
                 FrameInfo info; int hr=V<Acquire>(duplication,8)(duplication,timeoutMilliseconds,out info,out resource);
                 bool timeout=hr==unchecked((int)0x887A0027);
                 if(!timeout) { Check(hr,"AcquireNextFrame"); acquired=true; }
-                token.ThrowIfCancellationRequested(); ValidateTarget(expectedWindow);
+                bool maskedOutput=!timeout && info.ProtectedContentMaskedOut!=0;
+                token.ThrowIfCancellationRequested(); ValidateTarget(expectedWindow,maskedOutput);
                 if(timeout) {
                     Bitmap cached=CachedFrame(expectedWindow,"timeout"); if(cached!=null) return cached;
                     continue;
                 }
                 LastPresentTime=info.LastPresent;
-                if(info.Protected!=0) throw new InvalidOperationException(L10n.T("messages.Capture.007"));
                 // A successful AcquireNextFrame can contain only a pointer update. Its
                 // initial texture is not a desktop image; wait for LastPresentTime != 0.
                 if(info.LastPresent==0) {
                     SkippedPointerOnlyFrames++;
+                    // A mask was reported without new pixels. A cached frame might predate it.
+                    if(maskedOutput) { DiscardLastFrame(); continue; }
                     Bitmap cached=CachedFrame(expectedWindow,"pointer_only"); if(cached!=null) return cached;
                     continue;
                 }
+                // DXGI has already masked protected content in the supplied texture.
+                if(maskedOutput) Log.Write("capture using OS-masked desktop frame");
                 Guid iid=new Guid("6f15aaf2-d208-4e89-9ab4-489535d34f9c"); Check(Marshal.QueryInterface(resource,ref iid,out texture),"QueryTexture2D");
                 TextureDesc d; V<GetTextureDesc>(texture,10)(texture,out d);
                 if(staging==IntPtr.Zero || textureWidth!=d.Width || textureHeight!=d.Height) {
@@ -179,7 +189,7 @@ internal sealed class DesktopCapture : IDisposable {
                     BitmapData data=bitmap.LockBits(new Rectangle(0,0,bitmap.Width,bitmap.Height),ImageLockMode.WriteOnly,PixelFormat.Format32bppRgb);
                     try { for(int y=0;y<bitmap.Height;y++) CopyMemory(IntPtr.Add(data.Scan0,y*data.Stride),IntPtr.Add(m.Data,checked((int)(y*m.RowPitch))),(UIntPtr)(d.Width*4)); }
                     finally { bitmap.UnlockBits(data); }
-                    DiscardLastFrame(); lastFrame=(Bitmap)bitmap.Clone(); lastFrameWindow=expectedWindow;
+                    DiscardLastFrame(); lastFrame=(Bitmap)bitmap.Clone(); lastFrameWindow=expectedWindow; lastFrameMasked=maskedOutput;
                     Bitmap accepted=bitmap; bitmap=null; return accepted;
                 } finally { if(bitmap!=null) bitmap.Dispose(); }
             } finally {
@@ -188,9 +198,9 @@ internal sealed class DesktopCapture : IDisposable {
                 if(acquired) V<ReleaseFrame>(duplication,14)(duplication);
             }
         }
-        throw new InvalidOperationException(L10n.T("messages.Capture.008"));
+        throw new CaptureFrameUnavailableException(L10n.T("messages.Capture.008"),"no_desktop_update");
     }
-    void DiscardLastFrame() { if(lastFrame!=null) { lastFrame.Dispose(); lastFrame=null; } lastFrameWindow=IntPtr.Zero; }
+    void DiscardLastFrame() { if(lastFrame!=null) { lastFrame.Dispose(); lastFrame=null; } lastFrameWindow=IntPtr.Zero; lastFrameMasked=false; }
     void Clear() { DiscardLastFrame(); Release(ref staging); Release(ref duplication); Release(ref context); Release(ref device); monitor=IntPtr.Zero; }
     public void Dispose() { lock(gate) Clear(); }
 }

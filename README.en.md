@@ -13,9 +13,9 @@ https://github.com/user-attachments/assets/c413c0b9-8f6d-4662-80cb-752a0f204b5e
 
 ## Download
 
-**[Download Minus700K 1.1.8 for Windows x64](https://github.com/LSOUL-K/Minus700K/releases/download/v1.1.8/Minus700K-Setup.exe)**
+**[Download Minus700K 1.1.9 for Windows x64](https://github.com/LSOUL-K/Minus700K/releases/download/v1.1.9/Minus700K-Setup.exe)**
 
-[Release notes](https://github.com/LSOUL-K/Minus700K/releases/tag/v1.1.8) | [SHA-256 checksum](https://github.com/LSOUL-K/Minus700K/releases/download/v1.1.8/Minus700K-Setup.exe.sha256)
+[Release notes](https://github.com/LSOUL-K/Minus700K/releases/tag/v1.1.9) | [SHA-256 checksum](https://github.com/LSOUL-K/Minus700K/releases/download/v1.1.9/Minus700K-Setup.exe.sha256)
 
 ## Requirements
 

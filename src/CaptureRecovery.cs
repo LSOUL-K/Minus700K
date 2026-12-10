@@ -5,9 +5,11 @@ using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace Minus700K {
-// A blank frame during a display transition can recover just like ACCESS_LOST.
+// Blank or missing frames during a display transition can recover just like ACCESS_LOST.
 internal sealed class CaptureFrameUnavailableException : InvalidOperationException {
-    internal CaptureFrameUnavailableException(string message) : base(message) { }
+    internal readonly string Reason;
+    internal CaptureFrameUnavailableException(string message) : this(message,"blank_frame") { }
+    internal CaptureFrameUnavailableException(string message,string reason) : base(message) { Reason=reason; }
 }
 internal static class CaptureRecovery {
     internal const int BudgetMilliseconds=2000,MaximumAttempts=4;
@@ -34,7 +36,8 @@ internal static class CaptureRecovery {
                 int delay=100<<attempt;
                 if(elapsed.ElapsedMilliseconds+delay>=BudgetMilliseconds) throw;
                 var com=error as COMException;
-                Log.Write("capture recovery attempt="+(attempt+1)+" reason="+(com==null?"blank_frame":"0x"+com.ErrorCode.ToString("X8"))+" elapsed_ms="+elapsed.ElapsedMilliseconds+" retry_delay_ms="+delay);
+                string reason=com==null?((CaptureFrameUnavailableException)error).Reason:"0x"+com.ErrorCode.ToString("X8");
+                Log.Write("capture recovery attempt="+(attempt+1)+" reason="+reason+" elapsed_ms="+elapsed.ElapsedMilliseconds+" retry_delay_ms="+delay);
                 validateTarget();
                 if(token.WaitHandle.WaitOne(delay)) token.ThrowIfCancellationRequested();
                 token.ThrowIfCancellationRequested(); validateTarget();
