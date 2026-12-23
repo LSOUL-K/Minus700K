@@ -32,6 +32,11 @@ https://huggingface.co/ggerganov/whisper.cpp
 
 Whisper model and code licensing: https://github.com/openai/whisper/blob/main/LICENSE
 
+Minus700K uses the Simple DirectMedia Layer (SDL) 3.4.22 for controller input.
+The installer includes the official Windows x64 SDL3.dll and its zlib license
+in `licenses/SDL3-LICENSE.txt`. The developer build uses the same release.
+https://github.com/libsdl-org/SDL/releases/tag/release-3.4.22
+
 The installer includes upstream license texts in its `licenses` folder.
 It is built with Inno Setup (https://jrsoftware.org/), whose license is also included.
 

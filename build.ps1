@@ -1,10 +1,12 @@
-param([string]$OutputPath = 'bin\Minus700K.exe')
+param([string]$OutputPath = 'bin\Minus700K.exe', [string]$LicenseDirectory = '')
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $speech = Get-ChildItem -LiteralPath (Join-Path $env:WINDIR 'Microsoft.NET\assembly\GAC_MSIL\System.Speech') -Filter System.Speech.dll -Recurse | Select-Object -First 1 -ExpandProperty FullName
 $output = if ([IO.Path]::IsPathRooted($OutputPath)) { $OutputPath } else { Join-Path $PSScriptRoot $OutputPath }
 New-Item -ItemType Directory -Path (Split-Path -Parent $output) -Force | Out-Null
+. (Join-Path $PSScriptRoot 'installer\build-inputs.ps1')
+Copy-Sdl3Runtime (Join-Path $PSScriptRoot 'vendor') (Split-Path -Parent $output) $LicenseDirectory
 $iconRoot = Join-Path $PSScriptRoot 'assets\icons'
 $mainIcon = Join-Path $iconRoot 'minus700k.ico'
 if (-not (Test-Path -LiteralPath $mainIcon -PathType Leaf)) { throw "Application icon is missing: $mainIcon" }

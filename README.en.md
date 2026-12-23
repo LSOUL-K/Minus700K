@@ -13,9 +13,9 @@ https://github.com/user-attachments/assets/c413c0b9-8f6d-4662-80cb-752a0f204b5e
 
 ## Download
 
-**[Download Minus700K 1.1.9 for Windows x64](https://github.com/LSOUL-K/Minus700K/releases/download/v1.1.9/Minus700K-Setup.exe)**
+**[Download the latest public release of Minus700K for Windows x64](https://github.com/LSOUL-K/Minus700K/releases/latest/download/Minus700K-Setup.exe)**
 
-[Release notes](https://github.com/LSOUL-K/Minus700K/releases/tag/v1.1.9) | [SHA-256 checksum](https://github.com/LSOUL-K/Minus700K/releases/download/v1.1.9/Minus700K-Setup.exe.sha256)
+[Release notes](https://github.com/LSOUL-K/Minus700K/releases/latest) | [SHA-256 checksum](https://github.com/LSOUL-K/Minus700K/releases/latest/download/Minus700K-Setup.exe.sha256)
 
 ## Requirements
 
@@ -55,13 +55,23 @@ Screen capture is ON by default. The app captures the foreground window once whe
 
 To quit, right-click the notification area icon and select **Exit**.
 
+### Using a controller (1.2.0 and later)
+
+1. Open **Settings → General → Controller buttons**.
+2. Click **Unassigned** or the current assignment next to an action. Press the buttons and release them when the desired assignment appears. Press Esc to cancel.
+3. Select **Save and apply**. To remove a binding, click **Clear** and save.
+
+Your keyboard shortcuts keep working. All connected controllers share these assignments. Choose buttons you do not use in the game, since it also receives the input. If the controller disconnects during recording, Minus700K discards the question unless another input still holds the recording action.
+
+**Back buttons and extra buttons on other controllers** appear as “Back paddle L4”, “Extra button 1” or “Button 17” when the device reports separate inputs. If a button does not respond or duplicates another button, use your controller software to map it to an unused function key (F1–F24) if supported, then assign it here.
+
 ## Settings
 
 Double-click the notification area icon to open Settings.
 
 | Tab | Main settings |
 |---|---|
-| General | Display language, keyboard shortcuts, screen capture |
+| General | Display language, keyboard shortcuts, controller buttons, screen capture |
 | Audio | Microphone, speakers, reading voice, speech rate and volume, sound effects and waiting sounds |
 | Search | Web Search mode, automatic retry, search keywords |
 | Custom instructions | Preferences such as answer length and writing style |

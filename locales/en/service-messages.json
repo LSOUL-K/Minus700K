@@ -1,4 +1,7 @@
 {
+  "errors.settings.controllerInvalid": "Invalid controller assignment. Assign the button again.",
+  "errors.settings.controllerConflict": "Use a different button for each action. Choose a function key that is free in Keyboard shortcuts.",
+  "errors.settings.controllerOverlap": "This combination would trigger two actions. Change one assignment so it does not contain all the buttons of another, such as L3 and L3 + R3.",
   "errors.settings.speaker": "The speaker setting is invalid.",
   "errors.settings.hotkeyConflict": "Use different main keys for recording, canceling, and replaying the last answer (for example, Alt+Q, Alt+E, and Alt+R).",
   "errors.settings.numberRange": "A numeric value in config.json is outside the allowed range.",

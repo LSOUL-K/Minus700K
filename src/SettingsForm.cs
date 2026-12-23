@@ -110,8 +110,12 @@ internal sealed class SettingsForm : Form {
     }
     protected override bool ShowWithoutActivation { get { return preview; } }
     protected override void OnActivated(EventArgs e) { windowActive=true; base.OnActivated(e); UpdateShortcutCapture(); }
-    protected override void OnDeactivate(EventArgs e) { windowActive=false; SetShortcutCapture(false); base.OnDeactivate(e); }
-    void UpdateShortcutCapture() { SetShortcutCapture(windowActive && inputs.Values.OfType<ShortcutBox>().Any(input=>input.Focused)); }
+    protected override void OnDeactivate(EventArgs e) { windowActive=false; StopControllerCapture(); SetShortcutCapture(false); base.OnDeactivate(e); }
+    void StopControllerCapture() { foreach(var editor in inputs.Values.OfType<ControllerButtonEditor>()) editor.StopListening(); }
+    void UpdateShortcutCapture() {
+        SetShortcutCapture(windowActive && (inputs.Values.OfType<ShortcutBox>().Any(input=>input.Focused)
+            || inputs.Values.OfType<ControllerButtonEditor>().Any(input=>input.Listening)));
+    }
     void SetShortcutCapture(bool value) {
         bool changed=shortcutCapture!=value; shortcutCapture=value;
         if(changed && ShortcutCaptureChanged!=null) ShortcutCaptureChanged(this,EventArgs.Empty);
@@ -211,6 +215,11 @@ internal sealed class SettingsForm : Form {
     void Shortcut(SettingsCard card,string key,string title,string detail,string value,Action<Settings,string> setter) {
         var input=new ShortcutBox(value); input.TextChanged+=delegate { Changed(); }; input.GotFocus+=delegate { UpdateShortcutCapture(); }; input.LostFocus+=delegate { UpdateShortcutCapture(); }; Bind(key,input,s=>setter(s,input.Text)); card.Field(title,detail,input);
     }
+    void ControllerButton(SettingsCard card,string key,string title,string value,Action<Settings,string> setter) {
+        var editor=new ControllerButtonEditor(title,value);
+        editor.BindingChanged+=delegate { Changed(); }; editor.CaptureChanged+=delegate { UpdateShortcutCapture(); };
+        Bind(key,editor,s=>setter(s,editor.Binding)); card.Field(title,null,editor);
+    }
     void BuildGeneral() {
         var value=edit.Value;
         var language=Card(0,"ui.language.title");
@@ -220,6 +229,10 @@ internal sealed class SettingsForm : Form {
         Shortcut(keys,"CancelKey","ui.general.cancel","ui.general.cancelHelp",value.CancelKey,(s,v)=>s.CancelKey=v);
         Shortcut(keys,"ReplayKey","ui.general.replay","ui.general.replayHelp",value.ReplayKey,(s,v)=>s.ReplayKey=v);
         keys.Add(SettingsTheme.Label("ui.general.sharedShortcuts",true,9));
+        var controller=Card(0,"ui.controller.title","ui.controller.help");
+        ControllerButton(controller,"PushToTalkButton","ui.general.record",value.PushToTalkButton,(s,v)=>s.PushToTalkButton=v);
+        ControllerButton(controller,"CancelButton","ui.general.cancel",value.CancelButton,(s,v)=>s.CancelButton=v);
+        ControllerButton(controller,"ReplayButton","ui.general.replay",value.ReplayButton,(s,v)=>s.ReplayButton=v);
         var screen=Card(0,"ui.general.capture");
         var capture=Toggle("CaptureEnabled",value.CaptureEnabled,(s,v)=>s.CaptureEnabled=v); screen.Field("ui.general.captureEnabled","ui.general.captureHelp",capture);
         var width=Number("CaptureMaximumWidth",value.CaptureMaximumWidth,320,7680,(s,v)=>s.CaptureMaximumWidth=v); screen.Field("ui.general.imageWidth","ui.general.imageWidthHelp",width);
@@ -346,6 +359,7 @@ internal sealed class SettingsForm : Form {
         feedback.Text=dirty?L10n.T("ui.unsaved"):"";
     }
     internal bool SaveAndApply() {
+        StopControllerCapture();
         if(connection!=null && connection.IsBusy) { Error(L10n.T("ui.connection.busy")); return false; }
         bool reserved=false; Saved=false;
         try {

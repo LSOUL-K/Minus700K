@@ -18,21 +18,7 @@ foreach ($directory in @($output,$vendor,$payload,(Join-Path $payload 'bin'),(Jo
     New-Item -ItemType Directory -Path $directory -Force | Out-Null
 }
 
-function Get-VerifiedInstallerInput([string]$Url, [string]$Target, [string]$Hash) {
-    if ((Test-Path -LiteralPath $Target -PathType Leaf) -and (Get-FileHash -LiteralPath $Target -Algorithm SHA256).Hash -eq $Hash) { return }
-    New-Item -ItemType Directory -Path (Split-Path -Parent $Target) -Force | Out-Null
-    $partial = $Target + '.' + [Guid]::NewGuid().ToString('N') + '.download'
-    try {
-        for ($attempt = 0; $attempt -lt 3; $attempt++) {
-            try { Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $partial -TimeoutSec 600; break }
-            catch { if ($attempt -eq 2) { throw }; Start-Sleep -Seconds (2 + 2 * $attempt) }
-        }
-        if ((Get-FileHash -LiteralPath $partial -Algorithm SHA256).Hash -ne $Hash) { throw "SHA256 mismatch: $Url" }
-        Move-Item -LiteralPath $partial -Destination $Target -Force
-    } finally {
-        if (Test-Path -LiteralPath $partial -PathType Leaf) { Remove-Item -LiteralPath $partial -Force }
-    }
-}
+. (Join-Path $root 'installer\build-inputs.ps1')
 
 function Test-InnoPublisher([string]$Path) {
     $signature = Get-AuthenticodeSignature -LiteralPath $Path
@@ -98,10 +84,12 @@ foreach ($name in @('config.example.json','README.md','README.en.md','LICENSE','
     Copy-Item -LiteralPath $source -Destination (Join-Path $payload $name)
 }
 $application = Join-Path $payload 'bin\Minus700K.exe'
+$licenseDirectory = Join-Path $payload 'licenses'
 if ($SkipBuild) {
     Copy-Item -LiteralPath (Join-Path $root 'bin\Minus700K.exe') -Destination $application
+    Copy-Sdl3Runtime $vendor (Join-Path $payload 'bin') $licenseDirectory
 } else {
-    & (Join-Path $root 'build.ps1') -OutputPath $application
+    & (Join-Path $root 'build.ps1') -OutputPath $application -LicenseDirectory $licenseDirectory
 }
 if (-not (Test-Path -LiteralPath $application -PathType Leaf)) { throw 'The application build did not produce Minus700K.exe.' }
 

@@ -1,4 +1,7 @@
 {
+  "errors.settings.controllerInvalid": "コントローラーの割り当てが無効です。ボタンを登録し直してください。",
+  "errors.settings.controllerConflict": "各操作に別々のボタンを指定してください。Fキーはショートカットと重複しないものを選んでください。",
+  "errors.settings.controllerOverlap": "1回の同時押しで複数の操作が起動します。L3 と L3 + R3 のように、一方にもう一方のボタンがすべて含まれる割り当ては変更してください。",
   "errors.settings.speaker": "スピーカーの設定が正しくありません。",
   "errors.settings.hotkeyConflict": "録音・中止・再読み上げには異なる主キーを指定してください（例：Alt+Q・Alt+E・Alt+R）。",
   "errors.settings.numberRange": "config.jsonの数値が許容範囲外です。",

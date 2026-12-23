@@ -14,6 +14,7 @@ using System.Windows.Forms;
 namespace Minus700K {
 public sealed class Settings {
     public string PushToTalkKey="Alt+Q",CancelKey="Alt+E",ReplayKey="Alt+R";
+    public string PushToTalkButton="",CancelButton="",ReplayButton="";
     public int MicrophoneDevice=-1,WhisperThreads=2;
     public bool ExclusiveMicrophone=false;
     public string SpeakerDevice=""; // Empty follows the existing Windows per-app output preference.
@@ -42,6 +43,7 @@ public sealed class Settings {
         // Polling permits extra modifiers held during play (for example Shift to run).
         // Sharing the primary key would therefore invoke more than one action.
         if(record.Key==cancel.Key || record.Key==replay.Key || cancel.Key==replay.Key) throw new Exception(locale.Text("errors.settings.hotkeyConflict"));
+        ControllerBinding.Validate(this,locale,record.Key,cancel.Key,replay.Key);
         if(WhisperThreads<1 || WhisperThreads>8 || MaximumRecordingSeconds<1 || MaximumRecordingSeconds>180 || MinimumRecordingMilliseconds<100 || CaptureMaximumWidth<320 || CaptureMaximumWidth>7680 || RequestTimeoutSeconds<10 || RequestTimeoutSeconds>600 || WhisperTimeoutSeconds<10 || SpeechRate < -10 || SpeechRate>10 || SpeechVolume<0 || SpeechVolume>100 || RememberLastTurns<0 || RememberLastTurns>10) throw new Exception(locale.Text("errors.settings.numberRange"));
         if(WebSearch!="on-demand" && WebSearch!="disabled" && WebSearch!="cached" && WebSearch!="live") throw new Exception(locale.Text("errors.settings.webSearch"));
         if(CueVolume<0 || CueVolume>100) throw new Exception(locale.Text("errors.settings.cueVolume"));

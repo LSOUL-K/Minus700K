@@ -17,9 +17,9 @@
 [Setup]
 AppId={#InstallerAppId}
 AppName=Minus700K
-AppVersion=1.1.9
-AppVerName=Minus700K 1.1.9
-VersionInfoVersion=1.1.9.0
+AppVersion=1.2.4
+AppVerName=Minus700K 1.2.4
+VersionInfoVersion=1.2.4.0
 AppPublisher=Minus700K contributors
 DefaultDirName={localappdata}\Programs\Minus700K
 DefaultGroupName={#InstallerGroupName}
@@ -101,6 +101,7 @@ Source: "{#RepoRoot}\installer\prepare-dependencies.ps1"; Flags: dontcopy
 Source: "{#RepoRoot}\installer\prepare-update.ps1"; Flags: dontcopy
 ; Positive lists keep source-tree credentials, personal settings, and logs out.
 Source: "{#PayloadRoot}\bin\Minus700K.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
+Source: "{#PayloadRoot}\bin\SDL3.dll"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "{#PayloadRoot}\vendor\whisper\Release\whisper-cli.exe"; DestDir: "{app}\vendor\whisper\Release"; Flags: ignoreversion
 Source: "{#PayloadRoot}\vendor\whisper\Release\*.dll"; DestDir: "{app}\vendor\whisper\Release"; Flags: ignoreversion
 ; The app downloads its model on first launch. Do not replace or delete the

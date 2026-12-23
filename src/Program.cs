@@ -74,7 +74,8 @@ internal sealed class VoiceContext : ApplicationContext {
     readonly Control dispatcher=new Control(); readonly TrayNotificationIcon tray; SpeechPlayback speech;
     readonly TrayIcons icons=new TrayIcons();
     CuePlayer cues;
-    readonly Thread keyboard; Hotkey ptt,cancel,replay; readonly object activeGate=new object(),operationGate=new object();
+    readonly Thread keyboard; ActionBinding ptt,cancel,replay; ControllerInput controller;
+    readonly object activeGate=new object(),operationGate=new object();
     readonly Func<int,bool> keyState=Native.Down;
     UpdateShutdown updateShutdown;
     readonly ManualResetEvent settingsIdle=new ManualResetEvent(false);
@@ -89,7 +90,11 @@ internal sealed class VoiceContext : ApplicationContext {
     internal VoiceContext(string root,Settings settings,string replayAnswer="",bool initialPaused=false) {
         try {
         lastAnswer=replayAnswer??""; paused=initialPaused;
-        this.root=root; this.settings=settings; L10n.SetLanguage(settings.AppLanguage); ptt=Hotkey.Parse(settings.PushToTalkKey); cancel=Hotkey.Parse(settings.CancelKey); replay=Hotkey.Parse(settings.ReplayKey);
+        this.root=root; this.settings=settings; L10n.SetLanguage(settings.AppLanguage);
+        ptt=new ActionBinding(settings.PushToTalkKey,settings.PushToTalkButton);
+        cancel=new ActionBinding(settings.CancelKey,settings.CancelButton);
+        replay=new ActionBinding(settings.ReplayKey,settings.ReplayButton);
+        controller=ControllerInput.Open(settings);
         var output=SpeakerDevices.Resolve(settings.SpeakerDevice);
         service=new AssistantService(root,settings); speech=new SpeechPlayback(settings,output,true); recorder=new RecordingMicrophone(settings.MicrophoneDevice,settings.ExclusiveMicrophone);
         if(settings.PlayCues || settings.PlayProcessingCues) cues=new CuePlayer(settings.CueVolume,output==null?"":output.Id);
@@ -207,10 +212,13 @@ internal sealed class VoiceContext : ApplicationContext {
         if(!applyingSettings || Volatile.Read(ref busy)!=2) throw new InvalidOperationException(L10n.T("messages.Program.023"));
         // The keyboard worker is idle and there is no recording/request. Build
         // replacements before touching the live resources or saving any files.
-        var nextPtt=Hotkey.Parse(value.PushToTalkKey); var nextCancel=Hotkey.Parse(value.CancelKey); var nextReplay=Hotkey.Parse(value.ReplayKey);
+        var nextPtt=new ActionBinding(value.PushToTalkKey,value.PushToTalkButton);
+        var nextCancel=new ActionBinding(value.CancelKey,value.CancelButton);
+        var nextReplay=new ActionBinding(value.ReplayKey,value.ReplayButton);
         var nextService=new AssistantService(root,value);
+        var nextController=ControllerInput.Open(value);
         SpeechPlayback nextSpeech=null; CuePlayer nextCues=null; RecordingMicrophone nextRecorder=null;
-        Action rollback=delegate { ReleaseKeys(); SafeDispose(nextSpeech); SafeDispose(nextCues); SafeDispose(nextRecorder); };
+        Action rollback=delegate { ReleaseKeys(); SafeDispose(nextController); SafeDispose(nextSpeech); SafeDispose(nextCues); SafeDispose(nextRecorder); };
         try {
             if(settingsForm!=null) settingsForm.StopSamples();
             var output=SpeakerDevices.Resolve(value.SpeakerDevice);
@@ -223,13 +231,14 @@ internal sealed class VoiceContext : ApplicationContext {
                 nextRecorder=new RecordingMicrophone(value.MicrophoneDevice,value.ExclusiveMicrophone);
             return new SettingsRuntimeUpdate(delegate {
                 // No fallible device creation or file I/O beyond this point.
-                var oldSpeech=speech; var oldCues=cues; var oldRecorder=recorder;
+                var oldSpeech=speech; var oldCues=cues; var oldRecorder=recorder; var oldController=controller;
                 Interlocked.Increment(ref accountGeneration);
                 nextService.TransferRecentHistoryFrom(service);
                 settings=value; service=nextService; speech=nextSpeech; cues=nextCues;
                 if(nextRecorder!=null) recorder=nextRecorder;
-                ptt=nextPtt; cancel=nextCancel; replay=nextReplay; keysRegistered=!shortcutEditing;
+                ptt=nextPtt; cancel=nextCancel; replay=nextReplay; controller=nextController; keysRegistered=!shortcutEditing;
                 nextSpeech=null; nextCues=null; nextRecorder=null;
+                nextController=null; SafeDispose(oldController);
                 SafeDispose(oldSpeech); SafeDispose(oldCues); if(oldRecorder!=recorder) SafeDispose(oldRecorder);
                 try {
                     L10n.SetLanguage(value.AppLanguage);
@@ -304,7 +313,7 @@ internal sealed class VoiceContext : ApplicationContext {
         });
     }
     void KeyLoop() {
-        bool previousPtt=ptt.IsDown(keyState),previousCancel=cancel.IsDown(keyState),previousReplay=replay.IsDown(keyState);
+        bool previousPtt=ptt.IsDown(keyState,controller),previousCancel=cancel.IsDown(keyState,controller),previousReplay=replay.IsDown(keyState,controller);
         int observedEpoch=Volatile.Read(ref inputEpoch);
         try {
             while(!quitting) {
@@ -313,13 +322,16 @@ internal sealed class VoiceContext : ApplicationContext {
                 if(stopEvent.WaitOne(0)) { Post(delegate { ExitThread(); }); break; }
                 if(connectEvent.WaitOne(0)) Post(delegate { OpenSettings(5); });
                 if(settingsEvent.WaitOne(0)) Post(delegate { OpenSettings(0); });
-                bool down=ptt.IsDown(keyState),cancelDown=cancel.IsDown(keyState),replayDown=replay.IsDown(keyState);
                 int epoch=Volatile.Read(ref inputEpoch);
+                if(controller!=null) controller.Poll();
+                bool down=ptt.IsDown(keyState,controller),cancelDown=cancel.IsDown(keyState,controller),replayDown=replay.IsDown(keyState,controller);
                 if(epoch!=observedEpoch) { if(recording==null) previousPtt=down; previousCancel=cancelDown; previousReplay=replayDown; observedEpoch=epoch; }
-                bool inputAvailable=keysRegistered && !shortcutEditing && !applyingSettings;
+                bool inputAvailable=keysRegistered && !shortcutEditing && !applyingSettings && epoch==Volatile.Read(ref inputEpoch);
                 bool cancelNow=(inputAvailable && cancelDown&&!previousCancel) | (Interlocked.Exchange(ref cancelRequested,0)!=0);
+                // Losing the device is not a deliberate release-to-send.
+                if(recording!=null && !down && ptt.Disconnected(controller)) cancelNow=true;
                 if(cancelNow) Cancel();
-                if(inputAvailable && !connectionTransition && !updatePending && down&&!previousPtt&&!paused) {
+                if(inputAvailable && !connectionTransition && !updatePending && down&&!previousPtt&&!paused && !cancelNow) {
                     if(ReserveRecording()) BeginRecording(); else if(!shortcutEditing && !connectionTransition && !applyingSettings) Cue(300);
                 }
                 if(!down&&previousPtt&&recording!=null) FinishRecording();
@@ -335,6 +347,13 @@ internal sealed class VoiceContext : ApplicationContext {
         } catch(Exception e) { Log.Write("keyloop "+e); Post(delegate { Say(L10n.T("messages.Program.033")); }); }
         finally { if(recording!=null) Cancel(); }
     }
+    bool RecordingStartCancelled() {
+        // Exclusive microphone acquisition can outlast a press. Refresh both
+        // input sources here because the normal polling loop is waiting in Start.
+        if(controller!=null) controller.Poll();
+        return !ptt.IsDown(keyState,controller) || cancel.IsDown(keyState,controller)
+            || quitting || paused || Volatile.Read(ref cancelRequested)!=0;
+    }
     void BeginRecording() {
         ProcessingCues(false);
         try {
@@ -345,8 +364,8 @@ internal sealed class VoiceContext : ApplicationContext {
             } catch(Exception e) { targetError=e; }
             Post(delegate { StopSpeechAndSamples(); if(cues!=null) cues.SetSpeaking(false); });
             // Start the microphone first; expensive GPU/file work never blocks key release monitoring.
-            recorder.Start(settings.ExclusiveMicrophone?(Func<bool>)(()=>!ptt.IsDown(keyState) || cancel.IsDown(keyState) || quitting || paused || Volatile.Read(ref cancelRequested)!=0):null);
-            if(settings.ExclusiveMicrophone && (!ptt.IsDown(keyState) || cancel.IsDown(keyState) || quitting || paused || Volatile.Read(ref cancelRequested)!=0)) { Cancel(); return; }
+            recorder.Start(settings.ExclusiveMicrophone?(Func<bool>)RecordingStartCancelled:null);
+            if(settings.ExclusiveMicrophone && RecordingStartCancelled()) { Cancel(); return; }
             r.Duration.Restart();
             SetState("recording");
             // In exclusive mode the cue confirms microphone acquisition, even
@@ -463,7 +482,7 @@ internal sealed class VoiceContext : ApplicationContext {
         base.ExitThreadCore();
     }
     static void SafeDispose(IDisposable resource) { try { if(resource!=null) resource.Dispose(); } catch { } }
-    void DisposeResources() { SafeDispose(updateShutdown); SafeDispose(cues); SafeDispose(recorder); SafeDispose(capture); SafeDispose(speech); SafeDispose(tray); SafeDispose(icons); SafeDispose(dispatcher); SafeDispose(stopEvent); SafeDispose(connectEvent); SafeDispose(settingsEvent); SafeDispose(settingsIdle); }
+    void DisposeResources() { SafeDispose(updateShutdown); SafeDispose(controller); SafeDispose(cues); SafeDispose(recorder); SafeDispose(capture); SafeDispose(speech); SafeDispose(tray); SafeDispose(icons); SafeDispose(dispatcher); SafeDispose(stopEvent); SafeDispose(connectEvent); SafeDispose(settingsEvent); SafeDispose(settingsIdle); }
     protected override void Dispose(bool disposing) { if(disposing) { if(!quitting) ExitThreadCore(); DisposeResources(); } base.Dispose(disposing); }
 }
 }
