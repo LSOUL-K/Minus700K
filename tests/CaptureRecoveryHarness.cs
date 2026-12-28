@@ -100,6 +100,49 @@ internal static class CaptureRecoveryHarness {
         }
     }
 
+    static void VerifyInvalidCallRecovery() {
+        const int invalidCall=unchecked((int)0x887A0001);
+        MethodInfo check=desktop.GetMethod("Check",Static);
+        int attempts=0,resets=0;
+        using(var result=Run(delegate(int budget) {
+            if(++attempts==1) Invoke(check,null,invalidCall,"AcquireNextFrame");
+            return Frame(Color.CornflowerBlue);
+        },()=>resets++,delegate {},CancellationToken.None)) {
+            Check(attempts==2 && resets==1 && result.GetPixel(0,0).B>0,"AcquireNextFrame INVALID_CALL resets the stale session and returns a frame in the same request");
+        }
+
+        foreach(string operation in new[]{"AcquireNextFrame","DuplicateOutput","Map"}) {
+            attempts=0; resets=0;
+            Exception failure=Catch(()=>Invoke(check,null,invalidCall,operation));
+            Exception error=Catch(delegate { using(var ignored=Run(delegate(int budget) { attempts++; throw failure; },()=>resets++,delegate {},CancellationToken.None)) {} });
+            int expected=operation=="AcquireNextFrame"?4:1;
+            Check(failure!=null && object.ReferenceEquals(error,failure) && attempts==expected && resets==expected,
+                operation+" INVALID_CALL propagates after "+expected+" attempt(s), resetting every failed attempt");
+        }
+    }
+
+    static void VerifyFrameRelease() {
+        object capture=Activator.CreateInstance(desktop,true);
+        try {
+            IntPtr monitor=new IntPtr(17),window=new IntPtr(18);
+            using(Bitmap image=Frame(Color.CornflowerBlue)) {
+                var cache=(Bitmap)image.Clone();
+                Set(capture,"monitor",monitor); Set(capture,"lastFrame",cache);
+                Set(capture,"lastFrameWindow",window); Set(capture,"lastFrameMasked",true);
+                Call(capture,"HandleFrameRelease",0);
+                Check((IntPtr)Field(capture,"monitor")==monitor && object.ReferenceEquals(Field(capture,"lastFrame"),cache)
+                    && !Disposed(cache) && (bool)Field(capture,"lastFrameMasked"),"A successful release preserves the session and cache");
+
+                Call(capture,"HandleFrameRelease",unchecked((int)0x887A0026));
+                Check((IntPtr)Field(capture,"monitor")==IntPtr.Zero && Field(capture,"lastFrame")==null && Disposed(cache)
+                    && (IntPtr)Field(capture,"lastFrameWindow")==IntPtr.Zero && !(bool)Field(capture,"lastFrameMasked"),
+                    "ReleaseFrame ACCESS_LOST clears the stale session and its cached frame before the next request");
+                Call(capture,"ValidateFrame",image);
+                Check(image.GetPixel(0,0).B>0,"ReleaseFrame failure leaves the current copied image usable");
+            }
+        } finally { Dispose(capture); }
+    }
+
     static void VerifyBlackFrameCache() {
         object capture=Activator.CreateInstance(desktop,true);
         try {
@@ -168,7 +211,7 @@ internal static class CaptureRecoveryHarness {
             recovery=assembly.GetType("Minus700K.CaptureRecovery",true); unavailable=assembly.GetType("Minus700K.CaptureFrameUnavailableException",true);
             desktop=assembly.GetType("Minus700K.DesktopCapture",true); optional=assembly.GetType("Minus700K.OptionalScreenshot",true);
             assembly.GetType("Minus700K.Log",true).GetField("Root",Static).SetValue(null,fixture);
-            VerifyRecovery(); VerifyBlackFrameCache(); VerifyOptionalScreenshot(); passed=true;
+            VerifyRecovery(); VerifyInvalidCallRecovery(); VerifyFrameRelease(); VerifyBlackFrameCache(); VerifyOptionalScreenshot(); passed=true;
         } catch(Exception error) { report["error"]=error.ToString(); }
         report["passed"]=passed;
         File.WriteAllText(output,new JavaScriptSerializer().Serialize(report),new UTF8Encoding(false));

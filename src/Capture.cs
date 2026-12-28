@@ -79,7 +79,14 @@ internal sealed class DesktopCapture : IDisposable {
     [DllImport("kernel32.dll",EntryPoint="RtlMoveMemory")] static extern void CopyMemory(IntPtr dest,IntPtr src,UIntPtr length);
     static T V<T>(IntPtr obj,int slot) where T:class { return Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(Marshal.ReadIntPtr(obj),slot*IntPtr.Size),typeof(T)) as T; }
     static void Check(int hr,string operation) {
-        if(hr<0) { Log.Write("capture api="+operation+" hresult=0x"+hr.ToString("X8")); Marshal.ThrowExceptionForHR(hr); }
+        if(hr>=0) return;
+        string code="0x"+hr.ToString("X8");
+        Log.Write("capture api="+operation+" hresult="+code);
+        // A stale duplication can report INVALID_CALL on the next acquisition.
+        // Only retry this operation, not unrelated D3D or setup errors.
+        if(operation=="AcquireNextFrame" && hr==unchecked((int)0x887A0001))
+            throw new CaptureFrameUnavailableException(Marshal.GetExceptionForHR(hr).Message,code);
+        Marshal.ThrowExceptionForHR(hr);
     }
     static void Release(ref IntPtr p) { if(p!=IntPtr.Zero) { Marshal.Release(p); p=IntPtr.Zero; } }
     void Initialize(IntPtr wanted) {
@@ -110,7 +117,8 @@ internal sealed class DesktopCapture : IDisposable {
                 if(duplication==IntPtr.Zero || monitor!=target.Monitor) Initialize(target.Monitor);
                 token.ThrowIfCancellationRequested(); ValidateTarget(target.Window);
                 int frameBudget=Math.Min(600,Math.Max(1,remaining-(int)attempt.ElapsedMilliseconds));
-                using(Bitmap full=ReadFrame(target.Window,frameBudget,token)) {
+                bool frameMasked;
+                using(Bitmap full=ReadFrame(target.Window,frameBudget,token,out frameMasked)) {
                     if(output.Rotation==2) full.RotateFlip(RotateFlipType.Rotate90FlipNone);
                     if(output.Rotation==3) full.RotateFlip(RotateFlipType.Rotate180FlipNone);
                     if(output.Rotation==4) full.RotateFlip(RotateFlipType.Rotate270FlipNone);
@@ -122,7 +130,7 @@ internal sealed class DesktopCapture : IDisposable {
                     Bitmap result=new Bitmap(w,h,PixelFormat.Format32bppArgb);
                     try {
                         using(Graphics g=Graphics.FromImage(result)) { g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic; g.DrawImage(full,new Rectangle(0,0,w,h),crop,GraphicsUnit.Pixel); }
-                        token.ThrowIfCancellationRequested(); ValidateTarget(target.Window,lastFrameMasked); ValidateFrame(result);
+                        token.ThrowIfCancellationRequested(); ValidateTarget(target.Window,frameMasked); ValidateFrame(result);
                         Bitmap accepted=result; result=null; return accepted;
                     } finally { if(result!=null) result.Dispose(); }
                 }
@@ -148,9 +156,19 @@ internal sealed class DesktopCapture : IDisposable {
         Log.Write("capture cached_frame reason="+reason);
         return (Bitmap)lastFrame.Clone();
     }
-    Bitmap ReadFrame(IntPtr expectedWindow,int budgetMilliseconds,CancellationToken token) {
+    void HandleFrameRelease(int hr) {
+        if(hr>=0) return;
+        // The copied bitmap is independent of DXGI. Keep it for this request,
+        // but never acquire another frame from a session that failed to release.
+        Log.Write("capture api=ReleaseFrame hresult=0x"+hr.ToString("X8")+" resetting session");
+        Clear();
+    }
+    Bitmap ReadFrame(IntPtr expectedWindow,int budgetMilliseconds,CancellationToken token,out bool frameMasked) {
+        // Preserve the returned image's protection flag even if release clears the cache.
+        frameMasked=lastFrameMasked;
         Stopwatch wait=Stopwatch.StartNew();
-        while(wait.ElapsedMilliseconds<budgetMilliseconds) {
+        // A pointer-only update can lose the session without yielding an image.
+        while(duplication!=IntPtr.Zero && wait.ElapsedMilliseconds<budgetMilliseconds) {
             token.ThrowIfCancellationRequested(); ValidateTarget(expectedWindow);
             IntPtr resource=IntPtr.Zero,texture=IntPtr.Zero; bool acquired=false,mapped=false;
             try {
@@ -189,13 +207,14 @@ internal sealed class DesktopCapture : IDisposable {
                     BitmapData data=bitmap.LockBits(new Rectangle(0,0,bitmap.Width,bitmap.Height),ImageLockMode.WriteOnly,PixelFormat.Format32bppRgb);
                     try { for(int y=0;y<bitmap.Height;y++) CopyMemory(IntPtr.Add(data.Scan0,y*data.Stride),IntPtr.Add(m.Data,checked((int)(y*m.RowPitch))),(UIntPtr)(d.Width*4)); }
                     finally { bitmap.UnlockBits(data); }
-                    DiscardLastFrame(); lastFrame=(Bitmap)bitmap.Clone(); lastFrameWindow=expectedWindow; lastFrameMasked=maskedOutput;
+                    DiscardLastFrame(); lastFrame=(Bitmap)bitmap.Clone(); lastFrameWindow=expectedWindow;
+                    frameMasked=lastFrameMasked=maskedOutput;
                     Bitmap accepted=bitmap; bitmap=null; return accepted;
                 } finally { if(bitmap!=null) bitmap.Dispose(); }
             } finally {
                 if(mapped) V<Unmap>(context,15)(context,staging,0);
                 Release(ref texture); Release(ref resource);
-                if(acquired) V<ReleaseFrame>(duplication,14)(duplication);
+                if(acquired) HandleFrameRelease(V<ReleaseFrame>(duplication,14)(duplication));
             }
         }
         throw new CaptureFrameUnavailableException(L10n.T("messages.Capture.008"),"no_desktop_update");

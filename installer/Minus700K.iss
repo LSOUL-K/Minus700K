@@ -17,9 +17,9 @@
 [Setup]
 AppId={#InstallerAppId}
 AppName=Minus700K
-AppVersion=1.2.4
-AppVerName=Minus700K 1.2.4
-VersionInfoVersion=1.2.4.0
+AppVersion=1.2.5
+AppVerName=Minus700K 1.2.5
+VersionInfoVersion=1.2.5.0
 AppPublisher=Minus700K contributors
 DefaultDirName={localappdata}\Programs\Minus700K
 DefaultGroupName={#InstallerGroupName}
